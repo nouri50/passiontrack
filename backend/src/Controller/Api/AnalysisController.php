@@ -124,6 +124,8 @@ final class AnalysisController extends AbstractController
         if (is_array($result['content'] ?? null)) {
             $verdict = $promptGenerator->computeLandingVerdictForSession($session);
             $result['content'] = $this->ensureDegradedVerdictsMentioned($result['content'], $verdict);
+            // Garde-fou déterministe (17) : voir stripContradictoryStrengths().
+            $result['content'] = $this->stripContradictoryStrengths($result['content'], $verdict);
         }
 
         // Garde-fou déterministe (5) : voir stripSpeculativeIncidentWeakness()
@@ -542,6 +544,51 @@ final class AnalysisController extends AbstractController
         }
 
         return implode(' | ', $parts);
+    }
+
+    /**
+     * Garde-fou déterministe (17) : quand le verdict officiel du Landing Rate
+     * (ou du Landing Gforce) est dégradé, aucun point fort ne doit en parler.
+     * Le modèle écrivait par exemple « Vitesse verticale à l'impact des roues
+     * (-302 fpm) est bonne » en point fort alors que le verdict officiel est
+     * « ferme mais acceptable » (même chiffre aussi en point faible) ou
+     * « Atterrissage dur » en point fort. Le garde-fou (3) ne les voyait pas :
+     * ces phrases ne reprennent pas l'annotation « verdict officiel ».
+     */
+    private function stripContradictoryStrengths(array $content, ?array $verdict): array
+    {
+        if ($verdict === null || !is_array($content['strengths'] ?? null)) {
+            return $content;
+        }
+
+        $patterns = [];
+        if ($verdict['rate_verdict'] !== 'bon (atterrissage doux)') {
+            $patterns[] = '/landing\s+rate|vitesse\s+verticale|taux\s+de\s+descente|\bfpm\b|atterrissage\s+(?:dur|ferme|brutal|rude)/iu';
+        }
+        if ($verdict['gforce_verdict'] !== null && $verdict['gforce_verdict'] !== 'bon (impact vertical doux)') {
+            $patterns[] = '/landing\s+gforce|g-?force|facteur\s+de\s+charge|impact\s+vertical|\d[.,]\d+\s*G\b/iu';
+        }
+        if ($patterns === []) {
+            return $content;
+        }
+
+        $content['strengths'] = array_values(array_filter(
+            $content['strengths'],
+            static function ($item) use ($patterns): bool {
+                if (!is_string($item)) {
+                    return true;
+                }
+                foreach ($patterns as $pattern) {
+                    if (preg_match($pattern, $item)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        ));
+
+        return $content;
     }
 
     /**
