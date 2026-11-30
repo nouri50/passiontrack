@@ -1295,8 +1295,8 @@ final class AnalysisController extends AbstractController
      * Garde-fou déterministe (14) : le modèle écrit parfois « atterrissage
      * doux » alors que le verdict officiel du Landing Rate est dégradé
      * (observé : « avec un atterrissage doux » pour −661 fpm, verdict « dur »).
-     * On remplace « doux » par « dur » ou « ferme » selon le verdict officiel.
-     * Sans effet quand le Landing Rate est bon.
+     * On remplace « doux » (ou « en douceur ») par « dur » ou « ferme »
+     * selon le verdict officiel. Sans effet quand le Landing Rate est bon.
      */
     private function fixSoftLandingContradiction(string $text, array $verdict): string
     {
@@ -1314,6 +1314,14 @@ final class AnalysisController extends AbstractController
         $text = preg_replace_callback(
             '/\b(atterrissages?)(\s+(?:tr[èe]s\s+|plut[ôo]t\s+|relativement\s+)?)doux\b/iu',
             static fn(array $m): string => $m[1] . $m[2] . $word . (strcasecmp($m[1], 'atterrissages') === 0 ? 's' : ''),
+            $text
+        ) ?? $text;
+
+        // « Atterrissage en douceur (… verdict officiel : ferme mais acceptable) »
+        // se contredit aussi : « en douceur » devient « ferme » / « dur ».
+        $text = preg_replace_callback(
+            '/\b(atterrissages?)\s+en\s+douceur\b/iu',
+            static fn(array $m): string => $m[1] . ' ' . $word . (strcasecmp($m[1], 'atterrissages') === 0 ? 's' : ''),
             $text
         ) ?? $text;
 
