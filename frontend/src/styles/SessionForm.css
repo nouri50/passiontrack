@@ -157,3 +157,7 @@
     accent-color: var(--accent-start);
     cursor: pointer;
 }
+.session-form-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+}

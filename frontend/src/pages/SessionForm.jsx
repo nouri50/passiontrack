@@ -6,6 +6,8 @@ import {
   createSession,
   getSessions,
   getSession,
+  previewFlightReport,
+  uploadSessionAttachment,
 } from "../services/sessionService";
 import useToastStore from "../stores/toastStore";
 import { getApiErrorMessage } from "../utils/apiError";
@@ -18,6 +20,19 @@ function slugifyKey(label) {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_|_$/g, "");
+}
+
+// "2026-11-30T22:27:02Z" (UTC) -> "2026-11-30T23:27" : heure locale du
+// navigateur au format attendu par <input type="datetime-local">.
+function isoToDatetimeLocal(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
 }
 
 // Champs remplis par un import (SimBit / FSHub) : propres à un vol précis,
@@ -51,6 +66,11 @@ function SessionForm() {
   const [extraData, setExtraData] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Export SimBit choisi dans le formulaire : lu pour pré-remplir les dates,
+  // puis rattaché à la session une fois celle-ci créée.
+  const [flightFile, setFlightFile] = useState(null);
+  const [isReadingFile, setIsReadingFile] = useState(false);
 
   // Titres déjà utilisés dans la catégorie sélectionnée, pour l'autocomplétion
   // du champ Titre (évite de retaper des titres similaires d'une session à l'autre).
@@ -181,6 +201,45 @@ function SessionForm() {
     setCategoryId(value);
     setSubcategory("");
     setExtraData({});
+    setFlightFile(null);
+  };
+
+  const handleFlightFileChange = async (e) => {
+    const input = e.target;
+    const file = input.files?.[0] || null;
+
+    if (!file) {
+      setFlightFile(null);
+      return;
+    }
+
+    setIsReadingFile(true);
+    try {
+      const preview = await previewFlightReport(file);
+      const start = isoToDatetimeLocal(preview.departure_at);
+      const end = isoToDatetimeLocal(preview.arrival_at);
+
+      setFlightFile(file);
+
+      if (start && end) {
+        setDateStart(start);
+        setDateEnd(end);
+        // La durée repasse en calcul automatique à partir des deux dates.
+        setDurationOverride(null);
+        addToast(t("sessionForm.flightFileDatesFilled"), "success");
+      } else {
+        addToast(t("sessionForm.flightFileNoDates"), "error");
+      }
+    } catch (err) {
+      input.value = "";
+      setFlightFile(null);
+      addToast(
+        getApiErrorMessage(err, t, "sessionDetail.attachmentErrorGeneric"),
+        "error",
+      );
+    } finally {
+      setIsReadingFile(false);
+    }
   };
 
   const handleExtraChange = (fieldLabel, value) => {
@@ -251,6 +310,24 @@ function SessionForm() {
       };
 
       const session = await createSession(payload);
+
+      // La session existe : on y rattache l'export SimBit. En cas d'échec
+      // la session reste créée, le fichier peut être réimporté depuis sa page.
+      if (flightFile) {
+        try {
+          await uploadSessionAttachment(session.id, flightFile);
+        } catch (uploadErr) {
+          addToast(
+            getApiErrorMessage(
+              uploadErr,
+              t,
+              "sessionDetail.attachmentErrorGeneric",
+            ),
+            "error",
+          );
+        }
+      }
+
       addToast(t("sessionForm.successCreated"), "success");
       navigate(`/sessions/${session.id}`);
     } catch (err) {
@@ -419,6 +496,24 @@ function SessionForm() {
             rows={3}
           />
         </div>
+
+        {selectedCategory?.slug === "aviation" && (
+          <div className="session-form-field">
+            <label htmlFor="flight_file">{t("sessionForm.flightFile")}</label>
+            <input
+              id="flight_file"
+              type="file"
+              accept=".xlsx"
+              onChange={handleFlightFileChange}
+              disabled={isReadingFile}
+            />
+            <small className="session-form-hint">
+              {isReadingFile
+                ? t("sessionForm.flightFileReading")
+                : t("sessionForm.flightFileHint")}
+            </small>
+          </div>
+        )}
 
         <div className="session-form-row">
           <div className="session-form-field">

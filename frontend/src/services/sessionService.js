@@ -32,6 +32,15 @@ export const uploadSessionAttachment = async (id, file) => {
     return data;
 };
 
+// Lit l'en-tête d'un export SimBit sans créer de session (pré-remplissage
+// du formulaire de création). Renvoie { departure_at, arrival_at } en ISO UTC.
+export const previewFlightReport = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await api.post('/sessions/attachment-preview', formData);
+    return data;
+};
+
 export const downloadSessionAttachment = async (id) => {
     const response = await api.get(`/sessions/${id}/attachment`, {
         responseType: 'blob',

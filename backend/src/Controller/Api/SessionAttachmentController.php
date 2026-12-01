@@ -39,6 +39,72 @@ final class SessionAttachmentController extends AbstractController
         private readonly SimBitReportParser $parser,
     ) {}
 
+    /**
+     * Lit l'en-tête d'un export SimBit SANS créer de session ni stocker le
+     * fichier : sert à pré-remplir le formulaire de création (dates de
+     * début et de fin). Le fichier est ensuite rattaché à la session par
+     * l'upload habituel une fois celle-ci créée.
+     *
+     * SimBit écrit "Departure time" / "Arrival time" sous la forme
+     * "2026-11-30 22:27:02", sans fuseau : on les traite comme de l'UTC
+     * (référence aviation) et on les renvoie en ISO 8601 avec le "Z", le
+     * navigateur se chargeant de la conversion vers l'heure locale.
+     */
+    #[Route('/api/sessions/attachment-preview', name: 'app_api_session_attachment_preview', methods: ['POST'])]
+    public function preview(Request $request): JsonResponse
+    {
+        $file = $request->files->get('file');
+
+        if (!$file) {
+            return $this->json(['error' => 'ATTACHMENT_MISSING_FILE'], 400);
+        }
+
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+        if (!in_array($extension, self::ALLOWED_EXTENSIONS, true)) {
+            return $this->json(['error' => 'ATTACHMENT_INVALID_FORMAT'], 400);
+        }
+
+        if ($file->getSize() > self::MAX_FILE_SIZE) {
+            return $this->json(['error' => 'ATTACHMENT_TOO_LARGE'], 400);
+        }
+
+        try {
+            $parsed = $this->parser->parse($file->getPathname());
+
+            if ($parsed['total_score'] === null || empty($parsed['raw_data'])) {
+                throw new \RuntimeException('Structure SimBit non reconnue (score ou trace absente)');
+            }
+        } catch (\Throwable $e) {
+            error_log('Attachment preview parse failed: ' . $e->getMessage());
+            return $this->json(['error' => 'ATTACHMENT_PARSE_FAILED'], 400);
+        }
+
+        $header = $parsed['header'];
+
+        return $this->json([
+            'departure_at' => $this->utcToIso($header['departure_time'] ?? null),
+            'arrival_at' => $this->utcToIso($header['arrival_time'] ?? null),
+        ]);
+    }
+
+    /**
+     * "2026-11-30 22:27:02" (UTC) -> "2026-11-30T22:27:02Z", ou null si la
+     * valeur est absente ou dans un format inattendu.
+     */
+    private function utcToIso(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new \DateTimeZone('UTC'));
+        if ($date === false) {
+            return null;
+        }
+
+        return $date->format('Y-m-d\TH:i:s\Z');
+    }
+
     #[Route('/api/sessions/{id}/attachment', name: 'app_api_session_attachment_upload', methods: ['POST'])]
     public function upload(
         int $id,
