@@ -1346,6 +1346,15 @@ final class AnalysisController extends AbstractController
             $text
         ) ?? $text;
 
+        // Autres tournures du même contresens : « vous avez atterri en
+        // douceur », « Atterrissage effectué en douceur ».
+        $adverb = $word === 'dur' ? 'durement' : 'fermement';
+        $text = preg_replace(
+            '/\b(atterri(?:ssages?|[esr]{0,2}))((?:\s+\p{L}+){0,2}?)\s+en\s+douceur\b/iu',
+            '$1$2 ' . $adverb,
+            $text
+        ) ?? $text;
+
         // Verdict « dur » : « Bon atterrissage final… (verdict officiel : dur) »
         // se contredit — on retire l'adjectif « bon ».
         if ($word === 'dur') {
