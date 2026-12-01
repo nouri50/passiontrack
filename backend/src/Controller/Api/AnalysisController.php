@@ -194,6 +194,15 @@ final class AnalysisController extends AbstractController
             }
         }
 
+        // Garde-fou déterministe (18) : voir HIGH_APPROACH_REDUCE_VS_PATTERN.
+        if (is_array($result['content'] ?? null)) {
+            $result['content'] = $this->stripCannedApproachAdvice($result['content'], self::HIGH_APPROACH_REDUCE_VS_PATTERN);
+        }
+        if (is_string($result['summary'] ?? null)) {
+            $result['summary'] = $this->stripCannedApproachSentences($result['summary'], self::HIGH_APPROACH_REDUCE_VS_PATTERN);
+            $result['summary'] = $this->stripPilotingClauses($result['summary'], self::HIGH_APPROACH_REDUCE_VS_PATTERN);
+        }
+
         // Garde-fou déterministe (10) : voir neutralizeIncidentRestatement().
         $declaredIncident = $this->getDeclaredIncident($session);
         if ($declaredIncident !== null && is_array($result['content'] ?? null)) {
@@ -949,6 +958,18 @@ final class AnalysisController extends AbstractController
      * renvoient à des conseils qui n'existent plus.
      */
     private const AUTOLAND_PILOTING_PATTERN = '/\\b(?:r[ée]dui(?:re|sez|sons)|diminu(?:er|ez)|augment(?:er|ez)|contr[ôo]l(?:er|ez)|ajust(?:er|ez)|ma[iî]tris(?:er|ez)|anticip(?:er|ez)|adouci(?:r|ssez)|am[ée]lior(?:er|ez)|g[ée]r(?:er|ez)|modul(?:er|ez)|corrig(?:er|ez))\\b[^.!?]{0,80}?\\b(?:vitesse\\s+verticale|taux\\s+de\\s+descente|gaz|puissance|[ée]nergie|arrondi|flare)\\b|\\b(?:commande|manette)\\s+(?:des\\s+gaz|de\\s+(?:la\\s+)?puissance)\\b|\\bpuissance\\s+moteur\\b|\\b(?:gestion|ma[iî]trise|contr[ôo]le)\\s+de\\s+l[\\x27’]\\s*[ée]nergie\\b|\\br[ée]duction\\b[^.!?]{0,60}?\\bplus\\s+t[ôo]t\\b|\\bplus\\s+t[ôo]t\\s+en\\s+(?:approche|finale)\\b|\\bconseils?\\b[^.!?]{0,60}?\\b(?:am[ée]lior|g[ée]r|ma[iî]tris|contr[ôo]l)\\w*[^.!?]{0,60}?\\b(?:vitesse|approche|atterrissage)\\b/iu';
+
+    /**
+     * Garde-fou déterministe (18) : quand l'arrivée est trop haute
+     * (« suraltitude », « trop haut »…), conseiller de RÉDUIRE la vitesse
+     * verticale ou le taux de descente est illogique — il faudrait descendre
+     * plus tôt ou plus vite. Le modèle donnait pourtant « réduire la vitesse
+     * verticale plus tôt en approche pour éviter d'arriver en suraltitude ».
+     * Le motif exige les deux idées dans la même phrase / proposition : un
+     * conseil de réduire le taux de descente à l'arrondi (atterrissage ferme)
+     * n'est donc pas touché.
+     */
+    private const HIGH_APPROACH_REDUCE_VS_PATTERN = '/^(?=.*\\b(?:suraltitude|sur-altitude|trop\\s+haut|un\\s+peu\\s+haut|altitude\\s+(?:un\\s+peu\\s+|trop\\s+)?(?:[ée]lev[ée]e|haute)|au-dessus\\s+du\\s+plan)\\b)(?=.*\\b(?:r[ée]dui(?:re|sez|sons)|diminu(?:er|ez)|limit(?:er|ez)|baiss(?:er|ez)|ralenti(?:r|ssez))\\b[^.!?]{0,80}?\\b(?:vitesse\\s+verticale|taux\\s+de\\s+descente)\\b)/isu';
 
     /**
      * Garde-fou déterministe (9) : le modèle recopiait dans presque toutes les
