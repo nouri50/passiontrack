@@ -203,6 +203,16 @@ final class AnalysisController extends AbstractController
             $result['summary'] = $this->stripPilotingClauses($result['summary'], self::HIGH_APPROACH_REDUCE_VS_PATTERN);
         }
 
+        // Garde-fou déterministe (19) : voir stripFalseCriticismOfGoodRate().
+        if ($landingVerdict !== null && ($landingVerdict['rate_verdict'] ?? null) === 'bon (atterrissage doux)') {
+            if (is_array($result['content'] ?? null)) {
+                $result['content'] = $this->stripFalseCriticismOfGoodRate($result['content'], $landingVerdict);
+            }
+            if (is_string($result['summary'] ?? null)) {
+                $result['summary'] = $this->cleanGoodRateSummary($result['summary'], $landingVerdict);
+            }
+        }
+
         // Garde-fou déterministe (10) : voir neutralizeIncidentRestatement().
         $declaredIncident = $this->getDeclaredIncident($session);
         if ($declaredIncident !== null && is_array($result['content'] ?? null)) {
@@ -970,6 +980,64 @@ final class AnalysisController extends AbstractController
      * n'est donc pas touché.
      */
     private const HIGH_APPROACH_REDUCE_VS_PATTERN = '/^(?=.*\\b(?:suraltitude|sur-altitude|trop\\s+haut|un\\s+peu\\s+haut|altitude\\s+(?:un\\s+peu\\s+|trop\\s+)?(?:[ée]lev[ée]e|haute)|au-dessus\\s+du\\s+plan)\\b)(?=.*\\b(?:r[ée]dui(?:re|sez|sons)|diminu(?:er|ez)|limit(?:er|ez)|baiss(?:er|ez)|ralenti(?:r|ssez))\\b[^.!?]{0,80}?\\b(?:vitesse\\s+verticale|taux\\s+de\\s+descente)\\b)/isu';
+
+    /**
+     * Garde-fou déterministe (19) : quand le Landing Rate est officiellement
+     * « bon », le modèle le critiquait quand même (« en dépit de la vitesse
+     * verticale élevée », « réduire la vitesse verticale pour améliorer la
+     * sécurité », « réduction du Landing Rate »). On retire ces critiques et
+     * ces conseils ; une négation (« pas élevée », « peu élevée ») n'est pas
+     * touchée, et le garde-fou n'agit jamais quand le verdict est ferme/dur.
+     */
+    private const GOOD_RATE_FALSE_CRITICISM_PATTERN = '/\\b(?:vitesse\\s+verticale|taux\\s+de\\s+descente|landing\\s+rate)\\b[^.!?]{0,40}?(?<!\\bpas\\s)(?<!\\bpeu\\s)(?<!\\bnon\\s)(?<!\\bni\\s)\\b(?:[ée]lev[ée]e?s?|forte?s?|importante?s?|excessive?s?|trop\\s+(?:rapide|forte?|importante?))\\b|\\b(?:r[ée]dui(?:re|sez|sons)|diminu(?:er|ez)|am[ée]liorer|am[ée]liorez|baisser|limiter|travailler)\\b[^.!?]{0,80}?\\b(?:landing\\s+rate|vitesse\\s+verticale|taux\\s+de\\s+descente)\\b|\\br[ée]duction\\s+(?:du|de\\s+la)\\s+(?:landing\\s+rate|vitesse\\s+verticale|taux\\s+de\\s+descente)\\b|\\b(?:landing\\s+rate|vitesse\\s+verticale)\\b[^.!?]{0,40}?\\b[àa]\\s+(?:am[ée]liorer|r[ée]duire)\\b/iu';
+
+    /**
+     * Applique le garde-fou (19) aux points faibles, aux conseils et au
+     * résumé de l'analyse.
+     */
+    private function stripFalseCriticismOfGoodRate(array $content, array $verdict): array
+    {
+        foreach (['weaknesses', 'tips'] as $field) {
+            if (isset($content[$field]) && is_array($content[$field])) {
+                $content[$field] = array_values(array_filter(
+                    $content[$field],
+                    static fn($item) => !is_string($item) || !preg_match(self::GOOD_RATE_FALSE_CRITICISM_PATTERN, $item)
+                ));
+            }
+        }
+
+        if (isset($content['summary']) && is_string($content['summary'])) {
+            $content['summary'] = $this->cleanGoodRateSummary($content['summary'], $verdict);
+        }
+
+        return $content;
+    }
+
+    /**
+     * Retire du résumé les phrases / propositions qui critiquent à tort un
+     * Landing Rate « bon ». Si tout le résumé disparaît (une seule phrase
+     * entièrement fautive), on le remplace par une phrase factuelle plutôt
+     * que de garder l'erreur.
+     */
+    private function cleanGoodRateSummary(string $summary, array $verdict): string
+    {
+        if (!preg_match(self::GOOD_RATE_FALSE_CRITICISM_PATTERN, $summary)) {
+            return $summary;
+        }
+
+        $cleaned = $this->stripCannedApproachSentences($summary, self::GOOD_RATE_FALSE_CRITICISM_PATTERN);
+        $cleaned = $this->stripPilotingClauses($cleaned, self::GOOD_RATE_FALSE_CRITICISM_PATTERN);
+
+        // Les deux fonctions gardent l'original quand tout disparaîtrait.
+        if (preg_match(self::GOOD_RATE_FALSE_CRITICISM_PATTERN, $cleaned)) {
+            return sprintf(
+                'Atterrissage correct : Landing Rate de %.0f fpm (verdict officiel : bon).',
+                $verdict['rate']
+            );
+        }
+
+        return $cleaned;
+    }
 
     /**
      * Garde-fou déterministe (9) : le modèle recopiait dans presque toutes les
