@@ -943,7 +943,7 @@ final class AnalysisController extends AbstractController
      * des roues reste valable (on réduit bien les gaz à ce moment-là, même
      * avec l'automanette) : il n'est jamais retiré.
      */
-    private const AIRLINER_THROTTLE_PATTERN = '/^(?!.*(?:arrondi|touchdown|toucher|flare|\\bpos[ée]e?\\b|sur la piste|seuil de piste)).*?(?:\\br[ée]dui\\w*\\s+(?:(?:progressivement|r[ée]guli[èe]rement|les)\\s+)*gaz\\b|\\bgaz\\s+[àa]\\s+un\\s+taux\\b|\\bmanette\\s+des\\s+gaz\\b)/isu';
+    private const AIRLINER_THROTTLE_PATTERN = '/^(?!.*(?:arrondi|touchdown|toucher|flare|\\bpos[ée]e?\\b|sur la piste|seuil de piste)).*?(?:\\br[ée]dui\\w*\\s+(?:(?:progressivement|r[ée]guli[èe]rement|les)\\s+)*gaz\\b|\\bgaz\\s+[àa]\\s+un\\s+taux\\b|\\bmanette\\s+des\\s+gaz\\b|\\b(?:r[ée]dui\\w*|diminu\\w*|ajust\\w*|g[ée]r\\w*|moduler?|contr[ôo]l\\w*)\\s+(?:\\w+\\s+){0,3}?puissance\\b(?:\\s+(?:moteurs?|des\\s+moteurs))?)/isu';
 
     /**
      * Garde-fou déterministe (16) : en autoland, c'est l'automatisme qui
